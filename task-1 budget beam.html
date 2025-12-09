@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Budget Beam — Personal Finance Dashboard</title>
+  <!-- Tailwind CSS via CDN for quick styling -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js for charts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    /* small extra CSS for scrollbars and subtle UI polish */
+    body { background: linear-gradient(180deg,#f7fbff,#ffffff); }
+    .card { background: white; border-radius: .75rem; box-shadow: 0 6px 18px rgba(20,30,60,0.06); }
+    .muted { color: #6b7280; }
+    .nowrap { white-space: nowrap; }
+    /* table tiny responsive */
+    @media (max-width: 640px){ .hide-sm { display: none; } }
+  </style>
+</head>
+<body class="min-h-screen font-sans text-slate-800">
+  <div class="max-w-7xl mx-auto p-6">
+    <header class="flex items-center justify-between mb-6">
+      <div>
+        <h1 class="text-2xl font-semibold">Budget Beam</h1>
+        <p class="text-sm muted">Personal finance & expense tracking dashboard</p>
+      </div>
+      <div class="flex gap-3 items-center">
+        <button id="exportCsv" class="px-4 py-2 card text-sm">Export CSV</button>
+        <button id="resetBtn" class="px-4 py-2 text-sm text-red-600">Reset data</button>
+      </div>
+    </header>
+
+    <main class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <!-- Left column: quick stats + form -->
+      <section class="lg:col-span-1 space-y-6">
+        <div class="card p-4">
+          <h2 class="text-lg font-medium">Summary</h2>
+          <div class="mt-4 grid grid-cols-3 gap-3">
+            <div class="p-3 border rounded">
+              <div class="text-sm muted">Balance</div>
+              <div id="balance" class="text-xl font-semibold">₹0.00</div>
+            </div>
+            <div class="p-3 border rounded">
+              <div class="text-sm muted">Monthly Budget</div>
+              <div id="budgetAmount" class="text-xl font-semibold">₹0.00</div>
+            </div>
+            <div class="p-3 border rounded">
+              <div class="text-sm muted">Spent (This month)</div>
+              <div id="spentMonth" class="text-xl font-semibold">₹0.00</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card p-4">
+          <h2 class="text-lg font-medium">Add transaction</h2>
+          <form id="txForm" class="mt-3 space-y-3">
+            <div>
+              <label class="text-sm muted">Name</label>
+              <input id="txName" required class="w-full mt-1 p-2 border rounded" placeholder="Groceries, Salary, Rent..." />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-sm muted">Amount (₹)</label>
+                <input id="txAmount" type="number" required class="w-full mt-1 p-2 border rounded" placeholder="1000" />
+              </div>
+              <div>
+                <label class="text-sm muted">Type</label>
+                <select id="txType" class="w-full mt-1 p-2 border rounded">
+                  <option value="expense">Expense</option>
+                  <option value="income">Income</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label class="text-sm muted">Category</label>
+              <select id="txCategory" class="w-full mt-1 p-2 border rounded">
+                <option>Food</option>
+                <option>Rent</option>
+                <option>Utilities</option>
+                <option>Transport</option>
+                <option>Entertainment</option>
+                <option>Salary</option>
+                <option>Other</option>
+              </select>
+            </div>
+            <div>
+              <label class="text-sm muted">Date</label>
+              <input id="txDate" type="date" class="w-full mt-1 p-2 border rounded" />
+            </div>
+            <div class="flex gap-2">
+              <button type="submit" class="px-4 py-2 bg-sky-600 text-white rounded">Add</button>
+              <button id="addSample" type="button" class="px-4 py-2 border rounded">Add sample data</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card p-4">
+          <h2 class="text-lg font-medium">Budget Settings</h2>
+          <div class="mt-3 space-y-2">
+            <label class="text-sm muted">Monthly budget (₹)</label>
+            <input id="monthlyBudget" type="number" class="w-full mt-1 p-2 border rounded" />
+            <button id="saveBudget" class="mt-2 px-4 py-2 bg-emerald-600 text-white rounded">Save</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Middle column: charts -->
+      <section class="lg:col-span-2 space-y-6">
+        <div class="card p-4">
+          <div class="flex justify-between items-center">
+            <h2 class="text-lg font-medium">Spending Overview</h2>
+            <div class="muted">Showing last 30 days</div>
+          </div>
+          <div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="p-4">
+              <canvas id="pieChart" height="220"></canvas>
+            </div>
+            <div class="p-4">
+              <canvas id="lineChart" height="220"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="card p-4 overflow-auto">
+          <h2 class="text-lg font-medium">Transactions</h2>
+          <div class="mt-3">
+            <input id="search" placeholder="Search name or category" class="w-full p-2 border rounded" />
+          </div>
+          <table class="w-full mt-3 text-sm">
+            <thead class="text-left text-xs muted">
+              <tr>
+                <th class="p-2">Date</th>
+                <th class="p-2">Name</th>
+                <th class="p-2 hide-sm">Category</th>
+                <th class="p-2">Type</th>
+                <th class="p-2">Amount (₹)</th>
+                <th class="p-2">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="txTable"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer class="mt-6 text-center muted text-sm">Made with ♥ by Budget Beam — data stored locally in your browser.</footer>
+  </div>
+
+  <script>
+    // Single-file logic: simple state in localStorage, Chart.js for visuals
+    const STORAGE_KEY = 'budget_beam_data_v1';
+
+    // Default sample dataset
+    const sampleData = [
+      { id: uid(), name: 'Salary', amount: 50000, type: 'income', category: 'Salary', date: offsetDate(-10) },
+      { id: uid(), name: 'Rent', amount: 15000, type: 'expense', category: 'Rent', date: offsetDate(-9) },
+      { id: uid(), name: 'Groceries', amount: 3200, type: 'expense', category: 'Food', date: offsetDate(-6) },
+      { id: uid(), name: 'Electricity', amount: 1200, type: 'expense', category: 'Utilities', date: offsetDate(-5) },
+      { id: uid(), name: 'Movie Night', amount: 800, type: 'expense', category: 'Entertainment', date: offsetDate(-2) }
+    ];
+
+    // --- Utilities ---
+    function uid(){ return 'id_' + Math.random().toString(36).slice(2,9); }
+    function nowDate(){ return new Date().toISOString().slice(0,10); }
+    function offsetDate(days){ const d=new Date(); d.setDate(d.getDate()+days); return d.toISOString().slice(0,10); }
+
+    // Load / Save
+    function loadState(){
+      try{
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if(!raw) return { transactions: [], budget: 0 };
+        return JSON.parse(raw);
+      }catch(e){ console.error(e); return { transactions: [], budget: 0 }; }
+    }
+    function saveState(state){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+
+    // Render helpers
+    function formatCurrency(x){ return new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(x); }
+
+    // Charts
+    let pieChart, lineChart;
+    function createCharts(){
+      const pieCtx = document.getElementById('pieChart').getContext('2d');
+      const lineCtx = document.getElementById('lineChart').getContext('2d');
+      pieChart = new Chart(pieCtx, { type: 'doughnut', data: { labels: [], datasets:[{data:[]}], }, options: { plugins:{legend:{position:'bottom'}} } });
+      lineChart = new Chart(lineCtx, { type: 'line', data: { labels: [], datasets:[{label:'Net (income - expense)', data: [], fill:true, tension:0.3}] }, options:{ scales:{ y:{ beginAtZero:true } } } });
+    }
+
+    function updateCharts(transactions){
+      // Pie: expense by category (last 90 days)
+      const categories = {};
+      const last90 = new Date(); last90.setDate(last90.getDate()-90);
+      transactions.filter(t=>t.type==='expense' && new Date(t.date) >= last90).forEach(t=>{ categories[t.category]=(categories[t.category]||0)+Math.abs(+t.amount); });
+      const pieLabels = Object.keys(categories);
+      const pieData = pieLabels.map(l=>categories[l]);
+      pieChart.data.labels = pieLabels;
+      pieChart.data.datasets[0].data = pieData;
+      pieChart.update();
+
+      // Line: daily net for last 30 days
+      const days = 30; const labels = []; const data = [];
+      for(let i=days-1;i>=0;i--){ const d=new Date(); d.setDate(d.getDate()-i); labels.push(d.toISOString().slice(0,10)); }
+      labels.forEach(date => {
+        const dayTx = transactions.filter(t=>t.date===date);
+        const net = dayTx.reduce((s,t)=> s + (t.type==='income'? +t.amount : -Math.abs(+t.amount)), 0);
+        data.push(net);
+      });
+      lineChart.data.labels = labels;
+      lineChart.data.datasets[0].data = data;
+      lineChart.update();
+    }
+
+    // Table rendering
+    function renderTable(transactions){
+      const tbody = document.getElementById('txTable'); tbody.innerHTML='';
+      const q = document.getElementById('search').value.trim().toLowerCase();
+      const filtered = transactions.filter(t=> t.name.toLowerCase().includes(q) || t.category.toLowerCase().includes(q));
+      filtered.sort((a,b)=> new Date(b.date) - new Date(a.date));
+      filtered.forEach(t => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td class="p-2 nowrap">${t.date}</td>
+          <td class="p-2">${t.name}</td>
+          <td class="p-2 hide-sm">${t.category}</td>
+          <td class="p-2">${t.type}</td>
+          <td class="p-2">${formatCurrency(t.amount)}</td>
+          <td class="p-2"><button data-id="${t.id}" class="delBtn px-2 py-1 text-sm border rounded">Delete</button></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    // Summary calculations
+    function updateSummary(state){
+      const balance = state.transactions.reduce((s,t)=> s + (t.type==='income'? +t.amount : -Math.abs(+t.amount)), 0);
+      const budget = +state.budget || 0;
+      // Spent this month
+      const now = new Date(); const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+      const spentThisMonth = state.transactions.filter(t=> t.type==='expense' && new Date(t.date) >= monthStart).reduce((s,t)=> s + Math.abs(+t.amount), 0);
+      document.getElementById('balance').textContent = formatCurrency(balance);
+      document.getElementById('budgetAmount').textContent = formatCurrency(budget);
+      document.getElementById('spentMonth').textContent = formatCurrency(spentThisMonth);
+    }
+
+    // Actions
+    function addTransaction(state, tx){ state.transactions.push(tx); saveState(state); refresh(state); }
+    function deleteTransaction(state, id){ state.transactions = state.transactions.filter(t=>t.id!==id); saveState(state); refresh(state); }
+
+    // Export CSV
+    function exportCSV(state){
+      const rows = [ ['id','date','name','category','type','amount'] ];
+      state.transactions.forEach(t=> rows.push([t.id,t.date,t.name,t.category,t.type,t.amount]));
+      const csv = rows.map(r=> r.map(c=> '"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
+      const blob = new Blob([csv], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'budget_beam_transactions.csv'; a.click(); URL.revokeObjectURL(url);
+    }
+
+    // Full refresh
+    function refresh(state){
+      updateSummary(state);
+      renderTable(state.transactions);
+      updateCharts(state.transactions);
+    }
+
+    // Init
+    document.addEventListener('DOMContentLoaded', ()=>{
+      let state = loadState();
+      // if first time, show sample
+      if(!state.transactions || state.transactions.length===0){ state = { transactions: sampleData.slice(), budget: 30000 }; saveState(state); }
+
+      // Set form defaults
+      document.getElementById('txDate').value = nowDate();
+      document.getElementById('monthlyBudget').value = state.budget || '';
+
+      createCharts();
+      refresh(state);
+
+      // Form submit
+      document.getElementById('txForm').addEventListener('submit', (e)=>{
+        e.preventDefault();
+        const tx = {
+          id: uid(),
+          name: document.getElementById('txName').value.trim() || 'Untitled',
+          amount: Math.round(Math.abs(parseFloat(document.getElementById('txAmount').value || 0))),
+          type: document.getElementById('txType').value,
+          category: document.getElementById('txCategory').value,
+          date: document.getElementById('txDate').value || nowDate()
+        };
+        state = loadState(); addTransaction(state, tx);
+        // reset small fields
+        document.getElementById('txName').value=''; document.getElementById('txAmount').value='';
+      });
+
+      // Delete via delegation
+      document.getElementById('txTable').addEventListener('click', (e)=>{
+        if(e.target.classList.contains('delBtn')){
+          const id = e.target.dataset.id;
+          if(confirm('Delete this transaction?')){ state = loadState(); deleteTransaction(state, id); }
+        }
+      });
+
+      // Search
+      document.getElementById('search').addEventListener('input', ()=>{ state = loadState(); renderTable(state.transactions); });
+
+      // Budget save
+      document.getElementById('saveBudget').addEventListener('click', ()=>{
+        const v = Math.round(Math.abs(parseFloat(document.getElementById('monthlyBudget').value || 0)));
+        state = loadState(); state.budget = v; saveState(state); updateSummary(state); alert('Saved monthly budget.');
+      });
+
+      // Add sample
+      document.getElementById('addSample').addEventListener('click', ()=>{ state = loadState(); sampleData.forEach(s=> state.transactions.push(Object.assign({}, s, { id: uid() }))); saveState(state); refresh(state); });
+
+      // Export
+      document.getElementById('exportCsv').addEventListener('click', ()=>{ state = loadState(); exportCSV(state); });
+
+      // Reset
+      document.getElementById('resetBtn').addEventListener('click', ()=>{ if(confirm('Clear all data and reset to sample?')){ localStorage.removeItem(STORAGE_KEY); location.reload(); } });
+    });
+  </script>
+
+</body>
+</html>
